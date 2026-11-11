@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -12,7 +13,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/AppIcon';
 import { useAuth } from '@/lib/auth';
@@ -141,17 +142,31 @@ const sortOptions: { label: string; value: NoteSortOption }[] = [
 export default function NotesHomeScreen() {
   const { user, signOut } = useAuth();
   const { colors, preference, setPreference } = useTheme();
+  const insets = useSafeAreaInsets();
   const [view, setView] = useState<NoteViewMode>('all');
   const [sort, setSort] = useState<NoteSortOption>('updatedAt_desc');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedTag, setSelectedTag] = useState<string>();
+  const [menuOpen, setMenuOpen] = useState(false);
   const notesQuery = useNotes({
     view,
     query: debouncedSearch,
     tag: selectedTag,
     sort,
   });
+  const allNotesQuery = useNotes(
+    { view: 'all', query: '', sort: 'updatedAt_desc' },
+    menuOpen,
+  );
+  const pinnedNotesQuery = useNotes(
+    { view: 'pinned', query: '', sort: 'updatedAt_desc' },
+    menuOpen,
+  );
+  const archivedNotesQuery = useNotes(
+    { view: 'archived', query: '', sort: 'updatedAt_desc' },
+    menuOpen,
+  );
   const tagsQuery = useNoteTags();
   const createNote = useCreateNote();
 
@@ -166,6 +181,7 @@ export default function NotesHomeScreen() {
         title: 'Untitled note',
         content: '',
       });
+      setMenuOpen(false);
       router.push({ pathname: '/(app)/note/[id]', params: { id: note._id } });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not create the note.';
@@ -196,30 +212,20 @@ export default function NotesHomeScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.header}>
-        <View>
-          <Text style={[styles.eyebrow, { color: colors.accent }]}>MARKO POLO</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open notes menu"
+          onPress={() => setMenuOpen(true)}
+          hitSlop={8}
+          style={[styles.menuButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
+          <AppIcon name="menu" color={colors.text} size={22} />
+        </Pressable>
+        <View style={styles.headerTitle}>
           <Text style={[styles.heading, { color: colors.text }]}>Your notes</Text>
-          <Text style={[styles.welcome, { color: colors.muted }]}>Welcome, {user?.name ?? 'friend'}</Text>
-        </View>
-        <View style={styles.headerActions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Theme: ${preference}. Change theme`}
-            onPress={() => void handleThemeToggle()}
-            hitSlop={10}
-            style={styles.headerIconButton}
-          >
-            <AppIcon name={themeIcon} color={colors.secondaryText} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Sign out"
-            onPress={handleSignOut}
-            hitSlop={10}
-            style={styles.headerIconButton}
-          >
-            <AppIcon name="logout" color={colors.secondaryText} />
-          </Pressable>
+          <Text style={[styles.welcome, { color: colors.muted }]}>
+            {selectedTag ? `# ${selectedTag}` : views.find((item) => item.value === view)?.label}
+          </Text>
         </View>
       </View>
 
@@ -236,67 +242,6 @@ export default function NotesHomeScreen() {
           clearButtonMode="while-editing"
         />
       </View>
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.filterScroll}
-        contentContainerStyle={styles.chipRow}
-      >
-        {views.map((item) => (
-          <Pressable
-            key={item.value}
-            accessibilityRole="button"
-            accessibilityState={{ selected: view === item.value }}
-            onPress={() => {
-              setView(item.value);
-              if (item.value === 'archived') setSelectedTag(undefined);
-            }}
-            style={[
-              styles.filterChip,
-              { backgroundColor: view === item.value ? colors.accent : colors.chip },
-            ]}
-          >
-            <Text style={[styles.filterChipText, { color: view === item.value ? colors.accentText : colors.secondaryText }]}>
-              {item.label}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.filterScroll}
-        contentContainerStyle={styles.chipRow}
-      >
-        {view !== 'archived' && (
-          <>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: !selectedTag }}
-              onPress={() => setSelectedTag(undefined)}
-              style={[styles.tagChip, { backgroundColor: !selectedTag ? colors.tagText : colors.chip }]}
-            >
-              <Text style={[styles.tagChipText, { color: !selectedTag ? colors.accentText : colors.secondaryText }]}>All tags</Text>
-            </Pressable>
-            {tagsQuery.data?.map((tag) => (
-              <Pressable
-                key={tag}
-                accessibilityRole="button"
-                accessibilityState={{ selected: selectedTag === tag }}
-                onPress={() => setSelectedTag(selectedTag === tag ? undefined : tag)}
-                style={[styles.tagChip, { backgroundColor: selectedTag === tag ? colors.tagText : colors.chip }]}
-              >
-                <Text style={[styles.tagChipText, { color: selectedTag === tag ? colors.accentText : colors.secondaryText }]}>
-                  {tag}
-                </Text>
-              </Pressable>
-            ))}
-            {tagsQuery.isError && <Text style={[styles.inlineError, { color: colors.danger }]}>Tags unavailable</Text>}
-          </>
-        )}
-      </ScrollView>
 
       <ScrollView
         horizontal
@@ -381,18 +326,200 @@ export default function NotesHomeScreen() {
         />
       )}
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Create a new note"
-        style={[styles.createButton, { backgroundColor: colors.accent }, createNote.isPending && styles.disabledButton]}
-        onPress={handleCreate}
-        disabled={createNote.isPending}
+      <Modal
+        visible={menuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuOpen(false)}
       >
-        <AppIcon name="add" color={colors.accentText} />
-        <Text style={[styles.createButtonText, { color: colors.accentText }]}>
-          {createNote.isPending ? 'Creating...' : 'New note'}
-        </Text>
-      </Pressable>
+        <View style={styles.drawerOverlay}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close notes menu"
+            onPress={() => setMenuOpen(false)}
+            style={styles.drawerBackdrop}
+          />
+          <View
+            style={[
+              styles.drawer,
+              {
+                backgroundColor: colors.background,
+                borderColor: colors.border,
+                paddingTop: insets.top,
+                paddingBottom: insets.bottom,
+              },
+            ]}
+          >
+            <View style={[styles.drawerHeader, { borderBottomColor: colors.border }]}>
+              <View style={[styles.brandIcon, { backgroundColor: colors.accent }]}>
+                <AppIcon name="notes" color={colors.accentText} size={28} />
+              </View>
+              <View style={styles.brandText}>
+                <Text style={[styles.brandTitle, { color: colors.text }]}>Marko Polo</Text>
+                <Text style={[styles.brandSubtitle, { color: colors.muted }]}>Markdown Workspace</Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close notes menu"
+                onPress={() => setMenuOpen(false)}
+                hitSlop={10}
+                style={styles.closeButton}
+              >
+                <AppIcon name="close" color={colors.muted} size={25} />
+              </Pressable>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Create a new note"
+              style={[styles.drawerCreateButton, { backgroundColor: colors.accent }, createNote.isPending && styles.disabledButton]}
+              onPress={() => void handleCreate()}
+              disabled={createNote.isPending}
+            >
+              <AppIcon name="add" color={colors.accentText} size={23} />
+              <Text style={[styles.createButtonText, { color: colors.accentText }]}>
+                {createNote.isPending ? 'Creating...' : 'New Note'}
+              </Text>
+            </Pressable>
+
+            <ScrollView
+              style={styles.drawerContent}
+              contentContainerStyle={styles.drawerContentInner}
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={styles.drawerViews}>
+                {views.map((item) => {
+                  const countQuery = item.value === 'all'
+                    ? allNotesQuery
+                    : item.value === 'pinned'
+                      ? pinnedNotesQuery
+                      : archivedNotesQuery;
+                  const count = countQuery.data?.length;
+                  const iconName = item.value === 'all' ? 'notes' : item.value === 'pinned' ? 'pin' : 'archive';
+
+                  return (
+                    <Pressable
+                      key={item.value}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: view === item.value }}
+                      onPress={() => {
+                        setView(item.value);
+                        if (item.value === 'archived') setSelectedTag(undefined);
+                        setMenuOpen(false);
+                      }}
+                      style={[
+                        styles.drawerView,
+                        view === item.value && { backgroundColor: colors.chip },
+                      ]}
+                    >
+                      <AppIcon
+                        name={iconName}
+                        color={view === item.value ? colors.accent : colors.muted}
+                        size={22}
+                      />
+                      <Text style={[
+                        styles.drawerViewText,
+                        { color: view === item.value ? colors.accent : colors.secondaryText },
+                      ]}>
+                        {item.value === 'all' ? 'All Notes' : item.value === 'pinned' ? 'Pinned Notes' : 'Archived Notes'}
+                      </Text>
+                      {count !== undefined && (
+                        <Text style={[styles.drawerCount, { color: colors.muted }]}>{count}</Text>
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={[styles.tagsSection, { borderTopColor: colors.border }]}>
+                <View style={styles.tagsHeading}>
+                  <AppIcon name="tag" color={colors.muted} size={18} />
+                  <Text style={[styles.tagsTitle, { color: colors.muted }]}>TAGS</Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: !selectedTag }}
+                  onPress={() => {
+                    setSelectedTag(undefined);
+                    setMenuOpen(false);
+                  }}
+                  style={styles.drawerTag}
+                >
+                  <Text style={[styles.drawerTagText, { color: !selectedTag ? colors.accent : colors.secondaryText }]}>
+                    # All tags
+                  </Text>
+                </Pressable>
+                {tagsQuery.data?.map((tag) => (
+                  <Pressable
+                    key={tag}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: selectedTag === tag }}
+                    onPress={() => {
+                      setSelectedTag(selectedTag === tag ? undefined : tag);
+                      setMenuOpen(false);
+                    }}
+                    style={styles.drawerTag}
+                  >
+                    <Text style={[styles.drawerTagText, { color: selectedTag === tag ? colors.accent : colors.secondaryText }]}>
+                      # {tag}
+                    </Text>
+                  </Pressable>
+                ))}
+                {tagsQuery.isPending && <ActivityIndicator size="small" color={colors.accent} />}
+                {tagsQuery.isError && (
+                  <Text style={[styles.drawerError, { color: colors.danger }]}>Tags unavailable</Text>
+                )}
+                {[allNotesQuery, pinnedNotesQuery, archivedNotesQuery].some((query) => query.isError) && (
+                  <Text style={[styles.drawerError, { color: colors.danger }]}>Note counts unavailable</Text>
+                )}
+              </View>
+            </ScrollView>
+
+            <View style={[styles.accountSection, { borderTopColor: colors.border }]}>
+              <View style={styles.accountRow}>
+                <View style={[styles.accountAvatar, { backgroundColor: colors.accent }]}>
+                  <Text style={[styles.accountInitials, { color: colors.accentText }]}>
+                    {(user?.name ?? 'U')
+                      .split(/\s+/)
+                      .map((part) => part[0])
+                      .join('')
+                      .slice(0, 2)
+                      .toUpperCase()}
+                  </Text>
+                </View>
+                <View style={styles.accountDetails}>
+                  <Text numberOfLines={1} style={[styles.accountName, { color: colors.text }]}>
+                    {user?.name ?? 'Account'}
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.accountEmail, { color: colors.muted }]}>
+                    {user?.email ?? ''}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.accountActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Theme: ${preference}. Change theme`}
+                  onPress={() => void handleThemeToggle()}
+                  style={[styles.accountAction, { backgroundColor: colors.chip }]}
+                >
+                  <AppIcon name={themeIcon} color={colors.secondaryText} size={18} />
+                  <Text style={[styles.accountActionText, { color: colors.secondaryText }]}>Theme</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Sign out"
+                  onPress={() => void handleSignOut()}
+                  style={[styles.accountAction, { backgroundColor: colors.chip }]}
+                >
+                  <AppIcon name="logout" color={colors.secondaryText} size={18} />
+                  <Text style={[styles.accountActionText, { color: colors.secondaryText }]}>Sign out</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -418,39 +545,28 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 12,
   },
-  headerIconButton: {
-    minWidth: 40,
-    minHeight: 40,
+  menuButton: {
+    width: 42,
+    height: 42,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: 13,
+    borderWidth: 1,
   },
-  eyebrow: {
-    color: '#2563eb',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.5,
+  headerTitle: {
+    flex: 1,
   },
   heading: {
-    marginTop: 5,
     color: '#111827',
-    fontSize: 30,
+    fontSize: 25,
     fontWeight: '700',
   },
   welcome: {
     marginTop: 3,
     color: '#64748b',
     fontSize: 14,
-  },
-  signOut: {
-    color: '#475569',
-    fontWeight: '600',
   },
   searchBox: {
     height: 52,
@@ -468,51 +584,6 @@ const styles = StyleSheet.create({
     height: '100%',
     paddingVertical: 11,
     fontSize: 15,
-  },
-  filterScroll: {
-    height: 48,
-    flexGrow: 0,
-    flexShrink: 0,
-  },
-  chipRow: {
-    height: 48,
-    alignItems: 'center',
-    paddingHorizontal: 18,
-    gap: 8,
-  },
-  filterChip: {
-    paddingHorizontal: 15,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: '#e8edf5',
-  },
-  selectedFilterChip: {
-    backgroundColor: '#2563eb',
-  },
-  filterChipText: {
-    color: '#475569',
-    fontWeight: '600',
-  },
-  selectedFilterText: {
-    color: '#fff',
-  },
-  tagChip: {
-    borderRadius: 16,
-    backgroundColor: '#e8edf5',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  selectedTagChip: {
-    backgroundColor: '#0f766e',
-  },
-  tagChipText: {
-    color: '#475569',
-    fontSize: 13,
-  },
-  inlineError: {
-    color: '#b91c1c',
-    fontSize: 12,
-    alignSelf: 'center',
   },
   sortScroll: {
     height: 40,
@@ -536,7 +607,7 @@ const styles = StyleSheet.create({
   listContent: {
     flexGrow: 1,
     paddingHorizontal: 18,
-    paddingBottom: 100,
+    paddingBottom: 24,
     gap: 12,
   },
   notesList: {
@@ -663,17 +734,174 @@ const styles = StyleSheet.create({
     color: '#2563eb',
     fontWeight: '700',
   },
-  createButton: {
-    position: 'absolute',
-    right: 20,
-    bottom: 20,
-    left: 20,
+  drawerOverlay: {
+    flex: 1,
+    flexDirection: 'row',
+    backgroundColor: 'rgba(0, 0, 0, 0.58)',
+  },
+  drawerBackdrop: {
+    ...StyleSheet.absoluteFill,
+  },
+  drawer: {
+    flex: 1,
+    width: '82%',
+    maxWidth: 400,
+    borderRightWidth: StyleSheet.hairlineWidth,
+  },
+  drawerHeader: {
+    minHeight: 96,
+    paddingHorizontal: 20,
+    paddingVertical: 18,
+    flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 14,
-    paddingVertical: 15,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 13,
+  },
+  brandIcon: {
+    width: 54,
+    height: 54,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 17,
+  },
+  brandText: {
+    flex: 1,
+  },
+  brandTitle: {
+    fontSize: 21,
+    fontWeight: '700',
+  },
+  brandSubtitle: {
+    marginTop: 2,
+    fontSize: 13,
+  },
+  closeButton: {
+    width: 36,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  drawerCreateButton: {
+    minHeight: 58,
+    marginHorizontal: 18,
+    marginTop: 18,
+    marginBottom: 14,
+    alignItems: 'center',
+    borderRadius: 15,
     flexDirection: 'row',
     justifyContent: 'center',
+    gap: 12,
+  },
+  drawerContent: {
+    flex: 1,
+  },
+  drawerContentInner: {
+    paddingHorizontal: 16,
+    paddingBottom: 20,
+  },
+  drawerViews: {
+    gap: 3,
+  },
+  drawerView: {
+    minHeight: 57,
+    paddingHorizontal: 15,
+    borderRadius: 17,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+  },
+  drawerViewText: {
+    flex: 1,
+    fontSize: 17,
+    fontWeight: '600',
+  },
+  drawerCount: {
+    minWidth: 30,
+    textAlign: 'right',
+    fontSize: 15,
+  },
+  tagsSection: {
+    marginTop: 13,
+    paddingTop: 15,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  tagsHeading: {
+    marginBottom: 8,
+    paddingHorizontal: 7,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
+  },
+  tagsTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  drawerTag: {
+    minHeight: 39,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  drawerTagText: {
+    fontSize: 16,
+    fontWeight: '500',
+  },
+  drawerError: {
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    fontSize: 12,
+  },
+  accountSection: {
+    paddingHorizontal: 20,
+    paddingTop: 15,
+    paddingBottom: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 14,
+  },
+  accountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  accountAvatar: {
+    width: 52,
+    height: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 26,
+  },
+  accountInitials: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  accountDetails: {
+    flex: 1,
+  },
+  accountName: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  accountEmail: {
+    marginTop: 2,
+    fontSize: 13,
+  },
+  accountActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  accountAction: {
+    minHeight: 39,
+    paddingHorizontal: 11,
+    borderRadius: 12,
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 7,
+    flex: 1,
+  },
+  accountActionText: {
+    fontSize: 13,
+    fontWeight: '600',
   },
   disabledButton: {
     opacity: 0.6,

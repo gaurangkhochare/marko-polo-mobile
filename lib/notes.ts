@@ -12,7 +12,7 @@ export type NotesFilters = {
   sort: NoteSortOption;
 };
 
-export function useNotes(filters: NotesFilters) {
+export function useNotes(filters: NotesFilters, enabled = true) {
   return useQuery({
     queryKey: [...notesQueryKey, filters],
     queryFn: async () => {
@@ -26,6 +26,7 @@ export function useNotes(filters: NotesFilters) {
       const response = await api<{ notes: Note[] }>(`/api/notes?${params.toString()}`);
       return response.notes;
     },
+    enabled,
   });
 }
 
