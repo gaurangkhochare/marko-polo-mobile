@@ -1,7 +1,7 @@
+import taskLists from 'markdown-it-task-lists';
 import { useMemo } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import Markdown, { MarkdownIt, type RenderRules } from 'react-native-markdown-display';
-import taskLists from 'markdown-it-task-lists';
 
 import { openSafeLink } from '@/lib/markdown';
 import { useTheme } from '@/lib/theme';
@@ -153,6 +153,16 @@ export function MarkdownPreview({ content }: { content: string }) {
         ...markdownStyles.code_inline,
         backgroundColor: colors.chip,
         color: colors.accent,
+      },
+      code_block: {
+        ...markdownStyles.code_block,
+        backgroundColor: colors.field,
+        color: colors.secondaryText,
+      },
+      fence: {
+        ...markdownStyles.fence,
+        backgroundColor: colors.field,
+        color: colors.secondaryText,
       },
       table: { ...markdownStyles.table, borderColor: colors.border },
       th: { ...markdownStyles.th, backgroundColor: colors.chip },

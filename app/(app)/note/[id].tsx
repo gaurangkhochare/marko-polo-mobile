@@ -1,5 +1,5 @@
-import { useLocalSearchParams, router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -15,15 +15,46 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AppIcon } from '@/components/AppIcon';
+import { AppIcon, type AppIconName } from '@/components/AppIcon';
 import { MarkdownPreview } from '@/lib/MarkdownPreview';
 import { selectionHaptic, successHaptic } from '@/lib/haptics';
-import { useNote, useDeleteNote, useUpdateNote } from '@/lib/notes';
+import { useDeleteNote, useNote, useUpdateNote } from '@/lib/notes';
 import { useTheme } from '@/lib/theme';
 import { useAutosave } from '@/lib/useAutosave';
 import type { Note, NoteDraft } from '@/types';
 
 type EditorMode = 'edit' | 'preview';
+type MarkdownTool =
+  | {
+    label: string;
+    icon: AppIconName;
+    kind: 'wrap';
+    before: string;
+    after: string;
+    placeholder: string;
+  }
+  | {
+    label: string;
+    icon: AppIconName;
+    kind: 'line';
+    prefix: (lineNumber: number) => string;
+    placeholder: string;
+    display?: string;
+  }
+  | {
+    label: string;
+    icon: AppIconName;
+    kind: 'block';
+    before: string;
+    after: string;
+    placeholder: string;
+  }
+  | {
+    label: string;
+    icon: AppIconName;
+    kind: 'snippet';
+    snippet: string;
+  };
 
 function NoteEditor({ id, note }: { id: string; note: Note }) {
   const { colors } = useTheme();
@@ -31,9 +62,11 @@ function NoteEditor({ id, note }: { id: string; note: Note }) {
   const deleteNote = useDeleteNote();
   const [title, setTitle] = useState(note.title);
   const [content, setContent] = useState(note.content);
-  const [tagsText, setTagsText] = useState(note.tags.join(', '));
+  const [tags, setTags] = useState(note.tags);
+  const [tagInput, setTagInput] = useState('');
   const [mode, setMode] = useState<EditorMode>('edit');
   const [selection, setSelection] = useState({ start: 0, end: 0 });
+  const addingTags = useRef(false);
 
   const draft = useMemo<NoteDraft>(() => ({ title, content }), [content, title]);
   const autosave = useAutosave(
@@ -62,26 +95,45 @@ function NoteEditor({ id, note }: { id: string; note: Note }) {
     ]);
   };
 
-  const saveTags = async () => {
-    const tags = [...new Set(tagsText.split(',').map((tag) => tag.trim()).filter(Boolean))];
-    if (tags.length > 20 || tags.some((tag) => tag.length > 30)) {
+  const saveTags = async (nextTags: string[]) => {
+    const normalizedTags = [...new Set(nextTags.map((tag) => tag.trim()).filter(Boolean))];
+    if (normalizedTags.length > 20 || normalizedTags.some((tag) => tag.length > 30)) {
       Alert.alert('Invalid tags', 'Use up to 20 tags, each no longer than 30 characters.');
-      setTagsText(note.tags.join(', '));
-      return;
+      return false;
     }
 
-    if (tags.length === note.tags.length && tags.every((tag, index) => tag === note.tags[index])) {
-      return;
+    if (normalizedTags.length === tags.length && normalizedTags.every((tag, index) => tag === tags[index])) {
+      return true;
     }
 
     try {
-      await updateNote.mutateAsync({ tags });
-      setTagsText(tags.join(', '));
+      await updateNote.mutateAsync({ tags: normalizedTags });
+      setTags(normalizedTags);
+      return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not save tags.';
       Alert.alert('Tags not saved', message);
-      setTagsText(note.tags.join(', '));
+      return false;
     }
+  };
+
+  const addTags = async () => {
+    if (addingTags.current) return;
+    const additions = tagInput.split(',').map((tag) => tag.trim()).filter(Boolean);
+    if (additions.length === 0) return;
+
+    addingTags.current = true;
+    try {
+      if (await saveTags([...tags, ...additions])) {
+        setTagInput('');
+      }
+    } finally {
+      addingTags.current = false;
+    }
+  };
+
+  const removeTag = async (tagToRemove: string) => {
+    await saveTags(tags.filter((tag) => tag !== tagToRemove));
   };
 
   const toggleNoteFlag = async (field: 'isPinned' | 'isArchived') => {
@@ -94,20 +146,33 @@ function NoteEditor({ id, note }: { id: string; note: Note }) {
     }
   };
 
-  const insertMarkdown = (before: string, after = '', placeholder = 'text') => {
+  const insertMarkdown = (tool: MarkdownTool) => {
     const start = selection.start;
     const end = selection.end;
     const selectedText = content.slice(start, end);
-    const insertedText = selectedText || placeholder;
-    const updatedContent =
-      content.slice(0, start) +
-      before +
-      insertedText +
-      after +
-      content.slice(end);
+    let insertedText: string;
+    let cursorOffset: number;
 
-    setContent(updatedContent);
-    const cursor = start + before.length + insertedText.length + (selectedText ? after.length : 0);
+    if (tool.kind === 'snippet' || tool.kind === 'block') {
+      const blockContent = tool.kind === 'snippet'
+        ? tool.snippet
+        : `${tool.before}${selectedText || tool.placeholder}${tool.after}`;
+      const leadingLineBreak = start > 0 && content[start - 1] !== '\n' ? '\n' : '';
+      const trailingLineBreak = end < content.length && content[end] !== '\n' ? '\n' : '';
+      insertedText = `${leadingLineBreak}${blockContent}${trailingLineBreak}`;
+      cursorOffset = leadingLineBreak.length + blockContent.length;
+    } else if (tool.kind === 'line') {
+      const lines = (selectedText || tool.placeholder).split('\n');
+      insertedText = lines.map((line, index) => `${tool.prefix(index)}${line}`).join('\n');
+      cursorOffset = insertedText.length;
+    } else {
+      const selectedOrPlaceholder = selectedText || tool.placeholder;
+      insertedText = `${tool.before}${selectedOrPlaceholder}${tool.after}`;
+      cursorOffset = tool.before.length + selectedOrPlaceholder.length + (selectedText ? tool.after.length : 0);
+    }
+
+    setContent(content.slice(0, start) + insertedText + content.slice(end));
+    const cursor = start + cursorOffset;
     setSelection({ start: cursor, end: cursor });
   };
 
@@ -116,19 +181,27 @@ function NoteEditor({ id, note }: { id: string; note: Note }) {
   };
 
   const editorTools = [
-    { label: 'Bold', icon: 'bold', before: '**', after: '**', placeholder: 'bold' },
-    { label: 'Italic', icon: 'italic', before: '*', after: '*', placeholder: 'italic' },
-    { label: 'Heading', icon: 'heading', before: '## ', placeholder: 'Heading' },
-    { label: 'List', icon: 'list', before: '- ', placeholder: 'List item' },
-    { label: 'Code', icon: 'code', before: '`', after: '`', placeholder: 'code' },
-    { label: 'Link', icon: 'link', before: '[', after: '](https://example.com)', placeholder: 'link text' },
-  ] as const;
+    { label: 'Bold', icon: 'bold', kind: 'wrap', before: '**', after: '**', placeholder: 'bold' },
+    { label: 'Italic', icon: 'italic', kind: 'wrap', before: '*', after: '*', placeholder: 'italic' },
+    { label: 'Strikethrough', icon: 'strikethrough', kind: 'wrap', before: '~~', after: '~~', placeholder: 'text' },
+    { label: 'Heading 1', icon: 'heading1', kind: 'line', prefix: () => '# ', placeholder: 'Heading', display: 'H1' },
+    { label: 'Heading 2', icon: 'heading', kind: 'line', prefix: () => '## ', placeholder: 'Heading', display: 'H2' },
+    { label: 'Heading 3', icon: 'heading3', kind: 'line', prefix: () => '### ', placeholder: 'Heading', display: 'H3' },
+    { label: 'Bulleted list', icon: 'list', kind: 'line', prefix: () => '- ', placeholder: 'List item' },
+    { label: 'Numbered list', icon: 'numberedList', kind: 'line', prefix: (index: number) => `${index + 1}. `, placeholder: 'List item' },
+    { label: 'Task list', icon: 'checklist', kind: 'line', prefix: () => '- [ ] ', placeholder: 'Task' },
+    { label: 'Code', icon: 'code', kind: 'wrap', before: '`', after: '`', placeholder: 'code' },
+    { label: 'Fenced code block', icon: 'codeblock', kind: 'block', before: '```\n', after: '\n```', placeholder: 'code' },
+    { label: 'Link', icon: 'link', kind: 'wrap', before: '[', after: '](https://example.com)', placeholder: 'link text' },
+    { label: 'Table', icon: 'table', kind: 'snippet', snippet: '| Column 1 | Column 2 |\n| --- | --- |\n| Cell 1 | Cell 2 |' },
+    { label: 'Horizontal rule', icon: 'horizontalRule', kind: 'snippet', snippet: '---' },
+  ] satisfies MarkdownTool[];
 
   const statusText = {
     saved: 'Saved',
     saving: 'Saving...',
-    unsaved: 'Unsaved changes',
-    error: 'Could not save. Check connection and edit to retry.',
+    unsaved: 'Unsaved',
+    error: 'Save failed',
   }[autosave.status];
 
   return (
@@ -139,35 +212,113 @@ function NoteEditor({ id, note }: { id: string; note: Note }) {
         keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
       >
         <View style={[styles.toolbar, { borderBottomColor: colors.border }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back to notes" onPress={() => router.back()} hitSlop={10}>
-            <AppIcon name="back" color={colors.accent} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back to notes"
+            onPress={() => router.back()}
+            hitSlop={8}
+            style={styles.toolbarIconButton}
+          >
+            <AppIcon name="back" color={colors.secondaryText} size={22} />
           </Pressable>
-          <Text style={[styles.saveStatus, { color: autosave.status === 'error' ? colors.danger : colors.muted }]}>
-            {statusText}
-          </Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Delete note" onPress={confirmDelete} hitSlop={10}>
-            <AppIcon name="delete" color={colors.danger} />
-          </Pressable>
+          <View style={[styles.saveBadge, { backgroundColor: colors.chip }]}>
+            <AppIcon
+              name={autosave.status === 'saved' ? 'check' : 'refresh'}
+              color={autosave.status === 'error' ? colors.danger : colors.accent}
+              size={17}
+            />
+            <Text
+              accessibilityLabel={statusText}
+              numberOfLines={1}
+              style={[styles.saveStatus, { color: autosave.status === 'error' ? colors.danger : colors.secondaryText }]}
+            >
+              {statusText}
+            </Text>
+          </View>
+          <View style={styles.toolbarActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={note.isPinned ? 'Unpin note' : 'Pin note'}
+              accessibilityState={{ selected: note.isPinned }}
+              onPress={() => void toggleNoteFlag('isPinned')}
+              disabled={updateNote.isPending}
+              style={[styles.toolbarIconButton, note.isPinned && { backgroundColor: colors.pinBackground }]}
+            >
+              <AppIcon name={note.isPinned ? 'unpin' : 'pin'} color={note.isPinned ? colors.pinText : colors.secondaryText} size={19} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={note.isArchived ? 'Unarchive note' : 'Archive note'}
+              accessibilityState={{ selected: note.isArchived }}
+              onPress={() => void toggleNoteFlag('isArchived')}
+              disabled={updateNote.isPending}
+              style={[styles.toolbarIconButton, note.isArchived && { backgroundColor: colors.archiveBackground }]}
+            >
+              <AppIcon name={note.isArchived ? 'unarchive' : 'archive'} color={colors.secondaryText} size={19} />
+            </Pressable>
+            <View style={[styles.toolbarDivider, { backgroundColor: colors.border }]} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Delete note"
+              onPress={confirmDelete}
+              hitSlop={4}
+              style={styles.toolbarIconButton}
+            >
+              <AppIcon name="delete" color={colors.danger} size={19} />
+            </Pressable>
+          </View>
         </View>
 
-        <View style={[styles.modeSelector, { backgroundColor: colors.chip }]}>
-          {([
-            { label: 'Edit', value: 'edit' },
-            { label: 'Preview', value: 'preview' },
-          ] as const).map((option) => (
-            <Pressable
-              key={option.value}
-              accessibilityRole="button"
-              accessibilityState={{ selected: mode === option.value }}
-              onPress={() => setMode(option.value)}
-              style={[styles.modeButton, mode === option.value && { backgroundColor: colors.accent }]}
+        <View style={styles.titleSection}>
+          <TextInput
+            accessibilityLabel="Note title"
+            style={[styles.titleInput, { color: colors.text }]}
+            value={title}
+            onChangeText={setTitle}
+            placeholder="Note title"
+            placeholderTextColor={colors.muted}
+            maxLength={200}
+            returnKeyType="next"
+          />
+        </View>
+
+        <View style={styles.tagSection}>
+          {tags.length > 0 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.tagList}
+              keyboardShouldPersistTaps="always"
             >
-              <AppIcon name={option.value === 'edit' ? 'edit' : 'preview'} size={16} color={mode === option.value ? colors.accentText : colors.secondaryText} />
-              <Text style={[styles.modeText, { color: mode === option.value ? colors.accentText : colors.secondaryText }]}>
-                {option.label}
-              </Text>
-            </Pressable>
-          ))}
+              {tags.map((tag) => (
+                <View key={tag} style={[styles.tagChip, { backgroundColor: colors.chip }]}>
+                  <AppIcon name="tag" size={16} color={colors.secondaryText} />
+                  <Text numberOfLines={1} style={[styles.tagText, { color: colors.secondaryText }]}>{tag}</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${tag} tag`}
+                    onPress={() => void removeTag(tag)}
+                    disabled={updateNote.isPending}
+                    hitSlop={5}
+                  >
+                    <AppIcon name="close" size={15} color={colors.muted} />
+                  </Pressable>
+                </View>
+              ))}
+            </ScrollView>
+          )}
+          <TextInput
+            accessibilityLabel="Add note tags"
+            style={[styles.tagInput, { borderColor: colors.border, color: colors.text }]}
+            value={tagInput}
+            onChangeText={setTagInput}
+            onBlur={() => void addTags()}
+            onSubmitEditing={() => void addTags()}
+            placeholder=" + Add a tag"
+            placeholderTextColor={colors.muted}
+            autoCapitalize="none"
+            returnKeyType="done"
+          />
         </View>
 
         {mode !== 'preview' && (
@@ -183,36 +334,41 @@ function NoteEditor({ id, note }: { id: string; note: Note }) {
                 key={tool.label}
                 accessibilityRole="button"
                 accessibilityLabel={`Insert ${tool.label} Markdown`}
-                onPress={() =>
-                  insertMarkdown(
-                    tool.before,
-                    'after' in tool ? tool.after : '',
-                    tool.placeholder,
-                  )
-                }
-                style={[styles.formatButton, { backgroundColor: colors.chip }]}
+                onPress={() => insertMarkdown(tool)}
+                style={styles.formatButton}
               >
-                <AppIcon name={tool.icon} size={18} color={colors.accent} />
+                {'display' in tool && tool.display ? (
+                  <Text style={[styles.formatButtonLabel, { color: colors.secondaryText }]}>{tool.display}</Text>
+                ) : (
+                  <AppIcon name={tool.icon} size={20} color={colors.secondaryText} />
+                )}
               </Pressable>
             ))}
           </ScrollView>
         )}
 
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.editorContent}
-        >
-          <TextInput
-            accessibilityLabel="Note title"
-            style={[styles.titleInput, { color: colors.text }]}
-            value={title}
-            onChangeText={setTitle}
-            placeholder="Note title"
-            placeholderTextColor={colors.muted}
-            maxLength={200}
-            returnKeyType="next"
-          />
-          {mode !== 'preview' && (
+        <View style={[styles.modeSelector, { backgroundColor: colors.chip }]}>
+          {([
+            { label: 'Edit', value: 'edit' },
+            { label: 'Preview', value: 'preview' },
+          ] as const).map((option) => (
+            <Pressable
+              key={option.value}
+              accessibilityRole="button"
+              accessibilityState={{ selected: mode === option.value }}
+              onPress={() => setMode(option.value)}
+              style={[styles.modeButton, mode === option.value && { backgroundColor: colors.surface }]}
+            >
+              <AppIcon name={option.value === 'edit' ? 'edit' : 'preview'} size={17} color={mode === option.value ? colors.accent : colors.muted} />
+              <Text style={[styles.modeText, { color: mode === option.value ? colors.text : colors.muted }]}>
+                {option.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <View style={styles.editorBody}>
+          {mode !== 'preview' ? (
             <TextInput
               accessibilityLabel="Note content"
               style={[styles.contentInput, { color: colors.secondaryText }]}
@@ -225,65 +381,11 @@ function NoteEditor({ id, note }: { id: string; note: Note }) {
               multiline
               textAlignVertical="top"
             />
-          )}
-          {mode !== 'edit' && (
-            <View style={styles.previewPanel}>
+          ) : (
+            <ScrollView style={styles.previewPanel} contentContainerStyle={styles.previewContent}>
               <MarkdownPreview content={content} />
-            </View>
+            </ScrollView>
           )}
-          <View style={[styles.organizationSection, { borderTopColor: colors.border }]}>
-            <Text style={[styles.sectionLabel, { color: colors.text }]}>Tags</Text>
-            <TextInput
-              accessibilityLabel="Note tags"
-              style={[styles.tagsInput, { backgroundColor: colors.field, borderColor: colors.border, color: colors.text }]}
-              value={tagsText}
-              onChangeText={setTagsText}
-              onBlur={() => void saveTags()}
-              placeholder="Add tags separated by commas"
-              placeholderTextColor={colors.muted}
-              autoCapitalize="none"
-              returnKeyType="done"
-            />
-            <Text style={[styles.helperText, { color: colors.muted }]}>Separate tags with commas. Changes save when you leave this field.</Text>
-            <View style={styles.flagActions}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected: note.isPinned }}
-                onPress={() => void toggleNoteFlag('isPinned')}
-                disabled={updateNote.isPending}
-                style={[
-                  styles.flagButton,
-                  { borderColor: colors.border },
-                  note.isPinned && { backgroundColor: colors.pinBackground, borderColor: colors.pinText },
-                ]}
-              >
-                <AppIcon name="pin" size={16} color={note.isPinned ? colors.pinText : colors.secondaryText} />
-                <Text style={[styles.flagButtonText, { color: note.isPinned ? colors.pinText : colors.secondaryText }]}>
-                  {note.isPinned ? 'Pinned' : 'Pin note'}
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected: note.isArchived }}
-                onPress={() => void toggleNoteFlag('isArchived')}
-                disabled={updateNote.isPending}
-                style={[
-                  styles.flagButton,
-                  { borderColor: colors.border },
-                  note.isArchived && { backgroundColor: colors.archiveBackground, borderColor: colors.accent },
-                ]}
-              >
-                <AppIcon name={note.isArchived ? 'unarchive' : 'archive'} size={16} color={colors.accent} />
-                <Text style={[styles.flagButtonText, { color: colors.secondaryText }]}>
-                  {note.isArchived ? 'Archived' : 'Archive note'}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        </ScrollView>
-
-        <View style={[styles.footer, { borderTopColor: colors.border }]}>
-          <Text style={[styles.footerText, { color: colors.muted }]}>Changes save automatically</Text>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -359,178 +461,157 @@ const styles = StyleSheet.create({
     color: '#64748b',
   },
   toolbar: {
-    minHeight: 54,
-    paddingHorizontal: 20,
+    minHeight: 52,
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: '#e2e8f0',
+    gap: 7,
   },
-  toolbarAction: {
-    color: '#2563eb',
-    fontSize: 15,
+  toolbarIconButton: {
+    width: 35,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+  },
+  saveBadge: {
+    flex: 1,
+    minWidth: 70,
+    minHeight: 36,
+    paddingHorizontal: 9,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  toolbarActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  toolbarDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 22,
+    marginHorizontal: 2,
+  },
+  saveStatus: {
+    flexShrink: 1,
+    fontSize: 12,
     fontWeight: '600',
+  },
+  titleSection: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 2,
+  },
+  titleInput: {
+    color: '#111827',
+    fontSize: 29,
+    fontWeight: '700',
+    paddingVertical: 5,
+  },
+  tagSection: {
+    paddingHorizontal: 20,
+    paddingBottom: 7,
+    gap: 6,
+  },
+  tagList: {
+    minHeight: 34,
+    alignItems: 'center',
+    gap: 8,
+  },
+  tagChip: {
+    minHeight: 34,
+    maxWidth: 190,
+    paddingHorizontal: 10,
+    borderRadius: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  tagText: {
+    maxWidth: 130,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  tagInput: {
+    height: 36,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderRadius: 10,
+    fontSize: 14,
   },
   modeSelector: {
     flexDirection: 'row',
     alignSelf: 'center',
-    marginVertical: 10,
+    marginVertical: 4,
     padding: 3,
-    borderRadius: 12,
+    borderRadius: 10,
     backgroundColor: '#f1f5f9',
   },
   modeButton: {
-    minWidth: 76,
+    minWidth: 68,
+    minHeight: 32,
     alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 9,
+    paddingVertical: 5,
+    paddingHorizontal: 9,
+    borderRadius: 8,
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: 6,
-  },
-  activeModeButton: {
-    backgroundColor: '#2563eb',
+    gap: 5,
   },
   modeText: {
     color: '#475569',
     fontSize: 13,
     fontWeight: '600',
   },
-  activeModeText: {
-    color: '#fff',
-  },
   formatToolbar: {
-    maxHeight: 44,
+    height: 42,
     flexGrow: 0,
     flexShrink: 0,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#e2e8f0',
   },
   formatTools: {
     alignItems: 'center',
-    paddingHorizontal: 12,
-    gap: 8,
+    paddingHorizontal: 14,
+    gap: 5,
   },
   formatButton: {
-    minWidth: 38,
+    width: 36,
+    height: 36,
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    justifyContent: 'center',
     borderRadius: 8,
-    backgroundColor: '#eff6ff',
   },
-  formatButtonText: {
-    color: '#1d4ed8',
+  formatButtonLabel: {
     fontSize: 13,
     fontWeight: '700',
   },
-  saveStatus: {
-    color: '#64748b',
-    fontSize: 12,
-  },
-  errorStatus: {
-    color: '#b91c1c',
-  },
-  deleteAction: {
-    color: '#b91c1c',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  editorContent: {
-    flexGrow: 1,
-    paddingHorizontal: 22,
-    paddingTop: 24,
-    paddingBottom: 30,
-  },
-  titleInput: {
-    color: '#111827',
-    fontSize: 28,
-    fontWeight: '700',
-    paddingVertical: 8,
+  editorBody: {
+    flex: 1,
+    minHeight: 0,
   },
   contentInput: {
-    minHeight: 280,
     flex: 1,
-    marginTop: 14,
+    minHeight: 0,
+    paddingHorizontal: 20,
+    paddingTop: 10,
     color: '#334155',
     fontSize: 16,
-    lineHeight: 25,
-    paddingVertical: 8,
+    lineHeight: 24,
+    paddingBottom: 12,
   },
   previewPanel: {
-    marginTop: 14,
-    minHeight: 280,
+    flex: 1,
   },
-  organizationSection: {
-    marginTop: 24,
-    paddingTop: 18,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#e2e8f0',
-    gap: 10,
-  },
-  sectionLabel: {
-    color: '#334155',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  tagsInput: {
-    borderWidth: 1,
-    borderColor: '#dbe2ea',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: '#334155',
-    fontSize: 14,
-  },
-  helperText: {
-    color: '#94a3b8',
-    fontSize: 12,
-  },
-  flagActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 3,
-  },
-  flagButton: {
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  activeFlagButton: {
-    borderColor: '#facc15',
-    backgroundColor: '#fef9c3',
-  },
-  activeArchiveButton: {
-    borderColor: '#93c5fd',
-    backgroundColor: '#dbeafe',
-  },
-  flagButtonText: {
-    color: '#475569',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  activeFlagText: {
-    color: '#854d0e',
-  },
-  activeArchiveText: {
-    color: '#1d4ed8',
-  },
-  footer: {
-    padding: 12,
-    alignItems: 'center',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#e2e8f0',
-  },
-  footerText: {
-    color: '#94a3b8',
-    fontSize: 12,
+  previewContent: {
+    flexGrow: 1,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 20,
   },
   errorTitle: {
     color: '#991b1b',
