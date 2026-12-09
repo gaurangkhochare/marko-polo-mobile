@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
@@ -28,7 +28,6 @@ import {
 } from '@/lib/notes';
 import { nextThemePreference, useTheme } from '@/lib/theme';
 import type { Note, NoteSortOption, NoteViewMode } from '@/types';
-import React from 'react';
 
 function NoteCard({ note }: { note: Note }) {
   const { colors } = useTheme();
@@ -222,8 +221,6 @@ export default function NotesHomeScreen() {
     'This is my best creation so far!',
   ];
 
-  const randomIndex: number = Math.floor(Math.random() * funMessages.length);
-
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.header}>
@@ -395,7 +392,11 @@ export default function NotesHomeScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Close notes menu"
-                onPress={() => {setMenuOpen(false); setFunMessage(funMessages[randomIndex])}}
+                onPress={() => {
+                  setMenuOpen(false);
+                  const randomIndex = Math.floor(Math.random() * funMessages.length);
+                  setFunMessage(funMessages[randomIndex]);
+                }}
                 hitSlop={10}
                 style={styles.closeButton}
               >

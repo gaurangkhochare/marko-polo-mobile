@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
@@ -22,7 +22,6 @@ import { useDeleteNote, useNote, useUpdateNote } from '@/lib/notes';
 import { useTheme } from '@/lib/theme';
 import { useAutosave } from '@/lib/useAutosave';
 import type { Note, NoteDraft } from '@/types';
-import React from 'react';
 
 type EditorMode = 'edit' | 'preview';
 type MarkdownTool =

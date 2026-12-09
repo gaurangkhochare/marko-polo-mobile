@@ -1,5 +1,5 @@
 import { Link, router } from "expo-router";
-import { useState } from "react";
+import React, { useState } from "react";
 import {
     Alert,
     KeyboardAvoidingView,
@@ -14,7 +14,6 @@ import {
 import { AppIcon } from "@/components/AppIcon";
 import { useAuth } from "@/lib/auth";
 import { useTheme } from "@/lib/theme";
-import React from "react";
 
 export default function RegisterScreen() {
   const { signUp } = useAuth();
