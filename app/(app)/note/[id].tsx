@@ -1,17 +1,17 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  type TextInputSelectionChangeEvent,
-  View,
+    ActivityIndicator,
+    Alert,
+    KeyboardAvoidingView,
+    Platform,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    type TextInputSelectionChangeEvent,
+    View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -22,6 +22,7 @@ import { useDeleteNote, useNote, useUpdateNote } from '@/lib/notes';
 import { useTheme } from '@/lib/theme';
 import { useAutosave } from '@/lib/useAutosave';
 import type { Note, NoteDraft } from '@/types';
+import React from 'react';
 
 type EditorMode = 'edit' | 'preview';
 type MarkdownTool =
@@ -64,7 +65,7 @@ function NoteEditor({ id, note }: { id: string; note: Note }) {
   const [content, setContent] = useState(note.content);
   const [tags, setTags] = useState(note.tags);
   const [tagInput, setTagInput] = useState('');
-  const [mode, setMode] = useState<EditorMode>('edit');
+  const [mode, setMode] = useState<EditorMode>('preview');
   const [selection, setSelection] = useState({ start: 0, end: 0 });
   const addingTags = useRef(false);
 
@@ -347,26 +348,6 @@ function NoteEditor({ id, note }: { id: string; note: Note }) {
           </ScrollView>
         )}
 
-        <View style={[styles.modeSelector, { backgroundColor: colors.chip }]}>
-          {([
-            { label: 'Edit', value: 'edit' },
-            { label: 'Preview', value: 'preview' },
-          ] as const).map((option) => (
-            <Pressable
-              key={option.value}
-              accessibilityRole="button"
-              accessibilityState={{ selected: mode === option.value }}
-              onPress={() => setMode(option.value)}
-              style={[styles.modeButton, mode === option.value && { backgroundColor: colors.surface }]}
-            >
-              <AppIcon name={option.value === 'edit' ? 'edit' : 'preview'} size={17} color={mode === option.value ? colors.accent : colors.muted} />
-              <Text style={[styles.modeText, { color: mode === option.value ? colors.text : colors.muted }]}>
-                {option.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-
         <View style={styles.editorBody}>
           {mode !== 'preview' ? (
             <TextInput
@@ -379,6 +360,7 @@ function NoteEditor({ id, note }: { id: string; note: Note }) {
               placeholder="Start writing..."
               placeholderTextColor={colors.muted}
               multiline
+              scrollEnabled={true}
               textAlignVertical="top"
             />
           ) : (
@@ -386,6 +368,28 @@ function NoteEditor({ id, note }: { id: string; note: Note }) {
               <MarkdownPreview content={content} />
             </ScrollView>
           )}
+        </View>
+
+        <View style={[styles.modeBar, { borderTopColor: colors.border }]}>
+          <View style={[styles.modeSelector, { backgroundColor: colors.chip }]}>
+            {([
+              { label: 'Edit', value: 'edit' },
+              { label: 'Preview', value: 'preview' },
+            ] as const).map((option) => (
+              <Pressable
+                key={option.value}
+                accessibilityRole="button"
+                accessibilityState={{ selected: mode === option.value }}
+                onPress={() => setMode(option.value)}
+                style={[styles.modeButton, mode === option.value && { backgroundColor: colors.surface }]}
+              >
+                <AppIcon name={option.value === 'edit' ? 'edit' : 'preview'} size={17} color={mode === option.value ? colors.accent : colors.muted} />
+                <Text style={[styles.modeText, { color: mode === option.value ? colors.text : colors.muted }]}>
+                  {option.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -474,14 +478,14 @@ const styles = StyleSheet.create({
     height: 36,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 10,
+    borderRadius: 20,
   },
   saveBadge: {
     flex: 1,
     minWidth: 70,
     minHeight: 36,
     paddingHorizontal: 9,
-    borderRadius: 12,
+    borderRadius: 20,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -527,7 +531,7 @@ const styles = StyleSheet.create({
     minHeight: 34,
     maxWidth: 190,
     paddingHorizontal: 10,
-    borderRadius: 11,
+    borderRadius: 20,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -542,24 +546,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderRadius: 10,
+    borderRadius: 20,
     fontSize: 14,
+  },
+  modeBar: {
+    alignItems: 'center',
+    paddingTop: 8,
+    paddingBottom: 4,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   modeSelector: {
     flexDirection: 'row',
     alignSelf: 'center',
-    marginVertical: 4,
     padding: 3,
-    borderRadius: 10,
+    borderRadius: 25,
     backgroundColor: '#f1f5f9',
   },
   modeButton: {
-    minWidth: 68,
-    minHeight: 32,
+    minWidth: 100,
+    minHeight: 40,
     alignItems: 'center',
     paddingVertical: 5,
     paddingHorizontal: 9,
-    borderRadius: 8,
+    borderRadius: 20,
     flexDirection: 'row',
     justifyContent: 'center',
     gap: 5,

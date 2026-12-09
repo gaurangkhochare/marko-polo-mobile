@@ -1,33 +1,34 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Modal,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
+    ActivityIndicator,
+    Alert,
+    FlatList,
+    Modal,
+    Pressable,
+    RefreshControl,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/AppIcon';
+import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { selectionHaptic, successHaptic } from '@/lib/haptics';
-import { ApiError } from '@/lib/api';
 import {
-  useCreateNote,
-  useDeleteNote,
-  useNoteTags,
-  useNotes,
-  useUpdateNote,
+    useCreateNote,
+    useDeleteNote,
+    useNoteTags,
+    useNotes,
+    useUpdateNote,
 } from '@/lib/notes';
 import { nextThemePreference, useTheme } from '@/lib/theme';
 import type { Note, NoteSortOption, NoteViewMode } from '@/types';
+import React from 'react';
 
 function NoteCard({ note }: { note: Note }) {
   const { colors } = useTheme();
@@ -146,6 +147,7 @@ export default function NotesHomeScreen() {
   const [view, setView] = useState<NoteViewMode>('all');
   const [sort, setSort] = useState<NoteSortOption>('updatedAt_desc');
   const [search, setSearch] = useState('');
+  const [funMessage, setFunMessage] = useState('Hello there!');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedTag, setSelectedTag] = useState<string>();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -209,9 +211,28 @@ export default function NotesHomeScreen() {
       ? 'themeLight'
       : 'themeDark';
 
+  const username: string | undefined = user?.name.split(" ")[0];
+
+  const funMessages: string[] = [
+    `What's up ${username}!`,
+    `You miss Kabir don't you ${username}?`,
+    `Thanks for trying this app ${username}!`,
+    `${username}, I am always watching you.`,
+    'Your notes, anytime, anywhere.',
+    'This is my best creation so far!',
+  ];
+
+  const randomIndex: number = Math.floor(Math.random() * funMessages.length);
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.header}>
+        <View style={styles.headerTitle}>
+          <Text style={[styles.heading, { color: colors.text }]}>{`${username}'s notes`}</Text>
+          <Text style={[styles.welcome, { color: colors.muted }]}>
+            {selectedTag ? `# ${selectedTag}` : views.find((item) => item.value === view)?.label}
+          </Text>
+        </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Open notes menu"
@@ -221,12 +242,6 @@ export default function NotesHomeScreen() {
         >
           <AppIcon name="menu" color={colors.text} size={22} />
         </Pressable>
-        <View style={styles.headerTitle}>
-          <Text style={[styles.heading, { color: colors.text }]}>Your notes</Text>
-          <Text style={[styles.welcome, { color: colors.muted }]}>
-            {selectedTag ? `# ${selectedTag}` : views.find((item) => item.value === view)?.label}
-          </Text>
-        </View>
       </View>
 
       <View style={[styles.searchBox, { backgroundColor: colors.field, borderColor: colors.border }]}>
@@ -326,10 +341,27 @@ export default function NotesHomeScreen() {
         />
       )}
 
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Create a new note"
+        style={[
+          styles.createButton,
+          { backgroundColor: colors.accent },
+          createNote.isPending && styles.disabledButton,
+        ]}
+        onPress={() => void handleCreate()}
+        disabled={createNote.isPending}
+      >
+        <AppIcon name="add" color={colors.accentText} size={22} />
+        <Text style={[styles.createButtonText, { color: colors.accentText }]}>
+          {createNote.isPending ? 'Creating...' : 'New note'}
+        </Text>
+      </Pressable>
+
       <Modal
         visible={menuOpen}
         transparent
-        animationType="fade"
+        animationType="slide"
         onRequestClose={() => setMenuOpen(false)}
       >
         <View style={styles.drawerOverlay}>
@@ -356,31 +388,20 @@ export default function NotesHomeScreen() {
               </View>
               <View style={styles.brandText}>
                 <Text style={[styles.brandTitle, { color: colors.text }]}>Marko Polo</Text>
-                <Text style={[styles.brandSubtitle, { color: colors.muted }]}>Markdown Workspace</Text>
+                <Text style={[styles.brandSubtitle, { color: colors.muted }]}>
+                {funMessage}
+                </Text>
               </View>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Close notes menu"
-                onPress={() => setMenuOpen(false)}
+                onPress={() => {setMenuOpen(false); setFunMessage(funMessages[randomIndex])}}
                 hitSlop={10}
                 style={styles.closeButton}
               >
                 <AppIcon name="close" color={colors.muted} size={25} />
               </Pressable>
             </View>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Create a new note"
-              style={[styles.drawerCreateButton, { backgroundColor: colors.accent }, createNote.isPending && styles.disabledButton]}
-              onPress={() => void handleCreate()}
-              disabled={createNote.isPending}
-            >
-              <AppIcon name="add" color={colors.accentText} size={23} />
-              <Text style={[styles.createButtonText, { color: colors.accentText }]}>
-                {createNote.isPending ? 'Creating...' : 'New Note'}
-              </Text>
-            </Pressable>
 
             <ScrollView
               style={styles.drawerContent}
@@ -548,11 +569,11 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   menuButton: {
-    width: 42,
-    height: 42,
+    width: 45,
+    height: 45,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 13,
+    borderRadius: 15,
     borderWidth: 1,
   },
   headerTitle: {
@@ -573,7 +594,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 18,
     marginBottom: 10,
     paddingHorizontal: 14,
-    borderRadius: 12,
+    borderRadius: 30,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -607,7 +628,7 @@ const styles = StyleSheet.create({
   listContent: {
     flexGrow: 1,
     paddingHorizontal: 18,
-    paddingBottom: 24,
+    paddingBottom: 70,
     gap: 12,
   },
   notesList: {
@@ -781,22 +802,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  drawerCreateButton: {
-    minHeight: 58,
-    marginHorizontal: 18,
-    marginTop: 18,
-    marginBottom: 14,
+  createButton: {
+    position: 'absolute',
+    right: 100,
+    bottom: 20,
+    left: 100,
+    minHeight: 54,
     alignItems: 'center',
-    borderRadius: 15,
+    borderRadius: 30,
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: 12,
+    gap: 9,
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.18,
+    shadowRadius: 5,
   },
   drawerContent: {
     flex: 1,
   },
   drawerContentInner: {
     paddingHorizontal: 16,
+    paddingTop: 20,
     paddingBottom: 20,
   },
   drawerViews: {
@@ -805,7 +833,7 @@ const styles = StyleSheet.create({
   drawerView: {
     minHeight: 57,
     paddingHorizontal: 15,
-    borderRadius: 17,
+    borderRadius: 30,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 13,
@@ -892,7 +920,7 @@ const styles = StyleSheet.create({
   accountAction: {
     minHeight: 39,
     paddingHorizontal: 11,
-    borderRadius: 12,
+    borderRadius: 20,
     alignItems: 'center',
     flexDirection: 'row',
     justifyContent: 'center',

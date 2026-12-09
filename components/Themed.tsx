@@ -8,6 +8,7 @@ import { Text as DefaultText, View as DefaultView } from 'react-native';
 import { useColorScheme } from './useColorScheme';
 
 import Colors from '@/constants/Colors';
+import React from 'react';
 
 type ThemeProps = {
   lightColor?: string;

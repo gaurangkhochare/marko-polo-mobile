@@ -1,26 +1,27 @@
 import { Link, router } from "expo-router";
 import { useState } from "react";
 import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
+    Alert,
+    KeyboardAvoidingView,
+    Platform,
+    Pressable,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
 } from "react-native";
 
 import { AppIcon } from "@/components/AppIcon";
 import { useAuth } from "@/lib/auth";
 import { useTheme } from "@/lib/theme";
+import React from "react";
 
 export default function RegisterScreen() {
   const { signUp } = useAuth();
   const { colors } = useTheme();
-  const [name, setName] = useState("Ada Lovelace");
-  const [email, setEmail] = useState("ada@example.com");
-  const [password, setPassword] = useState("Password123!");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
@@ -135,7 +136,7 @@ const styles = StyleSheet.create({
   input: {
     borderWidth: 1,
     borderColor: "#d1d5db",
-    borderRadius: 12,
+    borderRadius: 25,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 16,
@@ -144,7 +145,7 @@ const styles = StyleSheet.create({
   button: {
     marginTop: 8,
     backgroundColor: "#2563eb",
-    borderRadius: 12,
+    borderRadius: 25,
     paddingVertical: 14,
     alignItems: "center",
     flexDirection: "row",

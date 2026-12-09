@@ -1,5 +1,5 @@
 import taskLists from 'markdown-it-task-lists';
-import { useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import Markdown, { MarkdownIt, type RenderRules } from 'react-native-markdown-display';
 

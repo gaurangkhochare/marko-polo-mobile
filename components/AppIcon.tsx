@@ -1,4 +1,5 @@
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
+import React from 'react';
 
 const icons = {
   add: { ios: 'plus', android: 'add', web: 'add' },

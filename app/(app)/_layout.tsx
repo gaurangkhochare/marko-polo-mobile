@@ -1,6 +1,7 @@
 import { Redirect, Stack } from 'expo-router';
 
 import { useAuth } from '@/lib/auth';
+import React from 'react';
 
 export default function AppLayout() {
   const { user, loading } = useAuth();

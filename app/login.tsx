@@ -5,6 +5,7 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, Tex
 import { AppIcon } from '@/components/AppIcon';
 import { useAuth } from '@/lib/auth';
 import { useTheme } from '@/lib/theme';
+import React from 'react';
 
 export default function LoginScreen() {
   const { signIn } = useAuth();
@@ -105,7 +106,7 @@ const styles = StyleSheet.create({
   input: {
     borderWidth: 1,
     borderColor: '#d1d5db',
-    borderRadius: 12,
+    borderRadius: 25,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 16,
@@ -114,7 +115,7 @@ const styles = StyleSheet.create({
   button: {
     marginTop: 8,
     backgroundColor: '#2563eb',
-    borderRadius: 12,
+    borderRadius: 25,
     paddingVertical: 14,
     alignItems: 'center',
     flexDirection: 'row',
